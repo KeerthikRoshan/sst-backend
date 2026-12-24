@@ -3,10 +3,12 @@ const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
 const { testConnection } = require('./config/database');
+const { extractClientContext } = require('./middleware/clientContextMiddleware');
 const { notFoundHandler, errorHandler } = require('./middleware/errorMiddleware');
 const { sendSuccess } = require('./utils/response');
 
 const app = express();
+app.set('trust proxy', 1);
 
 app.use(helmet());
 
@@ -33,12 +35,16 @@ app.use(
     allowedHeaders: [
       'Content-Type',
       'Authorization',
+      'Accept',
       'X-Client',
       'X-SST',
-      'Idempotency-Key'
+      'Idempotency-Key',
+      'X-Requested-With'
     ]
   })
 );
+
+app.use(extractClientContext);
 
 if (process.env.NODE_ENV !== 'test') {
   app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
