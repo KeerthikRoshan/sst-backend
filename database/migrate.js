@@ -1,0 +1,115 @@
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const mysql = require('mysql2/promise');
+const dotenv = require('dotenv');
+
+dotenv.config();
+
+const computeSha256 = (content) =>
+  crypto.createHash('sha256').update(content, 'utf8').digest('hex');
+
+/**
+ * Run sequential versioned SQL migrations against sst_poultry_db.
+ * Records SHA-256 checksums inside schema_migrations; failed SQL never marks a migration applied.
+ *
+ * @param {Object} [options={}]
+ * @returns {Promise<{ applied: string[], skipped: string[] }>}
+ */
+const runMigrations = async (options = {}) => {
+  const dbConfig = {
+    host: options.host || process.env.DB_HOST || '127.0.0.1',
+    port: parseInt(options.port || process.env.DB_PORT, 10) || 3306,
+    user: options.user || process.env.DB_USER || 'root',
+    password: options.password ?? process.env.DB_PASSWORD ?? '',
+    multipleStatements: true
+  };
+
+  const dbName = options.database || process.env.DB_NAME || 'sst_poultry_db';
+  const migrationsDir = options.migrationsDir || path.join(__dirname, 'migrations');
+  const logger = options.silent ? () => {} : console.log;
+
+  let connection;
+  const applied = [];
+  const skipped = [];
+
+  try {
+    connection = await mysql.createConnection(dbConfig);
+    await connection.query("SET time_zone = '+00:00', collation_connection = 'utf8mb4_unicode_ci';");
+    await connection.query(
+      `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
+    );
+    await connection.query(`USE \`${dbName}\`;`);
+
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS \`schema_migrations\` (
+        \`id\` INT AUTO_INCREMENT PRIMARY KEY,
+        \`name\` VARCHAR(255) NOT NULL UNIQUE,
+        \`checksum_sha256\` CHAR(64) NOT NULL,
+        \`applied_at_utc\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    if (!fs.existsSync(migrationsDir)) {
+      logger('[Migration] No migrations directory found.');
+      return { applied, skipped };
+    }
+
+    const files = fs
+      .readdirSync(migrationsDir)
+      .filter((file) => file.endsWith('.sql'))
+      .sort();
+
+    for (const file of files) {
+      const sqlContent = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+      const checksum = computeSha256(sqlContent);
+
+      const [rows] = await connection.execute(
+        'SELECT `id`, `checksum_sha256` FROM `schema_migrations` WHERE `name` = ? LIMIT 1;',
+        [file]
+      );
+
+      if (rows.length > 0) {
+        if (rows[0].checksum_sha256 !== checksum) {
+          throw new Error(
+            `Migration checksum mismatch for already-applied file "${file}". Create a new sequential migration instead of modifying applied SQL.`
+          );
+        }
+        skipped.push(file);
+        continue;
+      }
+
+      logger(`[Migration] Applying ${file}...`);
+      await connection.query(sqlContent);
+      await connection.execute(
+        'INSERT INTO `schema_migrations` (`name`, `checksum_sha256`, `applied_at_utc`) VALUES (?, ?, UTC_TIMESTAMP(3));',
+        [file, checksum]
+      );
+      applied.push(file);
+      logger(`[Migration] Applied ${file}.`);
+    }
+
+    return { applied, skipped };
+  } finally {
+    if (connection) {
+      await connection.end();
+    }
+  }
+};
+
+if (require.main === module) {
+  runMigrations()
+    .then((res) => {
+      console.log(`[Migration] Complete. Applied: ${res.applied.length}, Skipped: ${res.skipped.length}`);
+      process.exit(0);
+    })
+    .catch((err) => {
+      console.error('[Migration Error]:', err.message);
+      process.exit(1);
+    });
+}
+
+module.exports = {
+  runMigrations,
+  computeSha256
+};

@@ -3,12 +3,23 @@ const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
 const { testConnection } = require('./config/database');
-const { extractClientContext } = require('./middleware/clientContextMiddleware');
+const authRoutes = require('./routes/authRoutes');
+const authController = require('./controllers/authController');
+const { authenticate } = require('./middleware/authMiddleware');
+const { extractClientContext, noCacheHeaders } = require('./middleware/clientContextMiddleware');
 const { notFoundHandler, errorHandler } = require('./middleware/errorMiddleware');
 const { sendSuccess } = require('./utils/response');
 
+const parseTrustProxy = () => {
+  const raw = process.env.TRUST_PROXY_HOPS;
+  if (raw === undefined || raw === '') return false;
+  const num = Number(raw);
+  if (Number.isInteger(num) && num >= 0) return num;
+  return false;
+};
+
 const app = express();
-app.set('trust proxy', 1);
+app.set('trust proxy', parseTrustProxy());
 
 app.use(helmet());
 
@@ -68,6 +79,8 @@ const healthHandler = async (_req, res) => {
 
 app.get('/health', healthHandler);
 app.get('/api/v1/health', healthHandler);
+app.use('/api/v1/auth', authRoutes);
+app.get('/api/v1/me', noCacheHeaders, authenticate, authController.getMe);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
