@@ -32,20 +32,7 @@ const verifyPassword = async (plainPassword, hash) => {
   return bcrypt.compare(plainPassword, hash);
 };
 
-/**
- * Encrypt sensitive short secrets (TOTP seed or one-time temp credential) using AES-256-GCM.
- */
-const encryptSecret = (plaintext) => {
-  const key = getEncryptionKeyBuffer();
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const encrypted = Buffer.concat([cipher.update(String(plaintext), 'utf8'), cipher.final()]);
-  const authTag = cipher.getAuthTag();
-  return `${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted.toString('hex')}`;
-};
-
-const decryptSecret = (cipherText) => {
-  const key = getEncryptionKeyBuffer();
+const decryptSecretWithKey = (cipherText, keyBuffer) => {
   const parts = String(cipherText || '').split(':');
   if (parts.length !== 3) {
     throw new Error('Malformed encrypted secret envelope.');
@@ -53,7 +40,7 @@ const decryptSecret = (cipherText) => {
   const [ivHex, tagHex, dataHex] = parts;
   const decipher = crypto.createDecipheriv(
     'aes-256-gcm',
-    key,
+    keyBuffer,
     Buffer.from(ivHex, 'hex')
   );
   decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
@@ -63,6 +50,37 @@ const decryptSecret = (cipherText) => {
   ]);
   return decrypted.toString('utf8');
 };
+
+const encryptSecretWithKey = (plaintext, keyBuffer) => {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', keyBuffer, iv);
+  const encrypted = Buffer.concat([cipher.update(String(plaintext), 'utf8'), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return `${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted.toString('hex')}`;
+};
+
+const deriveScopedKey = (purpose) => {
+  const masterKey = getEncryptionKeyBuffer();
+  return Buffer.from(
+    crypto.hkdfSync('sha256', masterKey, Buffer.alloc(0), Buffer.from(String(purpose), 'utf8'), 32)
+  );
+};
+
+/**
+ * Encrypt sensitive short secrets (TOTP seed or one-time temp credential) using AES-256-GCM.
+ */
+const encryptSecret = (plaintext) => encryptSecretWithKey(plaintext, getEncryptionKeyBuffer());
+
+const decryptSecret = (cipherText) => decryptSecretWithKey(cipherText, getEncryptionKeyBuffer());
+
+/**
+ * Encrypt short-lived replayable material under an HKDF domain-separated 256-bit key.
+ */
+const encryptScopedSecret = (plaintext, purpose) =>
+  encryptSecretWithKey(plaintext, deriveScopedKey(purpose));
+
+const decryptScopedSecret = (cipherText, purpose) =>
+  decryptSecretWithKey(cipherText, deriveScopedKey(purpose));
 
 /**
  * Strip secret fields from audit metadata before persisting.
@@ -93,5 +111,7 @@ module.exports = {
   verifyPassword,
   encryptSecret,
   decryptSecret,
+  encryptScopedSecret,
+  decryptScopedSecret,
   sanitizeAuditMetadata
 };

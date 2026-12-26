@@ -33,6 +33,27 @@ const authenticate = async (req, _res, next) => {
       throw ApiError.unauthorized('Account or role is inactive.');
     }
 
+    const sessionAccountType = session.account_type || null;
+    if (sessionAccountType === 'ADMIN') {
+      if (userContext.role.code !== 'SUPER_ADMIN' || !userContext.role.isWildcardAdmin) {
+        throw ApiError.unauthorized('Session role mismatch; re-authentication required.');
+      }
+    } else if (sessionAccountType === 'FARMER') {
+      if (
+        userContext.role.code !== 'FARMER' ||
+        userContext.role.isWildcardAdmin ||
+        userContext.assignedFarmIds.length === 0 ||
+        userContext.assignedBranchIds.length === 0
+      ) {
+        throw ApiError.forbidden('Farmer account requires active farm and branch assignments.');
+      }
+    } else if (
+      userContext.role.code === 'FARMER' &&
+      (userContext.assignedFarmIds.length === 0 || userContext.assignedBranchIds.length === 0)
+    ) {
+      throw ApiError.forbidden('Farmer account requires active farm and branch assignments.');
+    }
+
     if (userContext.mustChangePassword) {
       throw ApiError.forbidden('Password change is required before accessing protected resources.');
     }
@@ -42,12 +63,30 @@ const authenticate = async (req, _res, next) => {
     req.auth = {
       sessionId: session.id,
       tokenFamilyId: session.token_family_id,
+      accountType: sessionAccountType,
       user: userContext
     };
     return next();
   } catch (err) {
     return next(err);
   }
+};
+
+/**
+ * Require an active SUPER_ADMIN wildcard administrator account (never satisfied by Farmer/Staff roles).
+ */
+const requireAdminAccount = (req, _res, next) => {
+  const user = req.auth?.user;
+  if (!user) {
+    return next(ApiError.unauthorized('Authentication required.'));
+  }
+  if (user.role.code !== 'SUPER_ADMIN' || !user.role.isWildcardAdmin) {
+    return next(ApiError.forbidden('Administrator access required.'));
+  }
+  if (req.auth?.accountType && req.auth.accountType !== 'ADMIN') {
+    return next(ApiError.forbidden('Administrator session required.'));
+  }
+  return next();
 };
 
 /**
@@ -63,6 +102,24 @@ const requirePermission = (permissionKey) => (req, _res, next) => {
   }
   if (!user.permissions.includes(permissionKey)) {
     return next(ApiError.forbidden(`Missing required permission: ${permissionKey}`));
+  }
+  return next();
+};
+
+/**
+ * Check whether user holds any one of the permitted permissions (or wildcard admin).
+ */
+const requireAnyPermission = (permissionKeys = []) => (req, _res, next) => {
+  const user = req.auth?.user;
+  if (!user) {
+    return next(ApiError.unauthorized('Authentication required.'));
+  }
+  if (user.role.isWildcardAdmin) {
+    return next();
+  }
+  const allowed = permissionKeys.some((key) => user.permissions.includes(key));
+  if (!allowed) {
+    return next(ApiError.forbidden(`Missing required permission: ${permissionKeys.join(' or ')}`));
   }
   return next();
 };
@@ -180,6 +237,12 @@ const requireActiveAdminVisit = (expectedPageKey = null) => async (req, _res, ne
   }
 };
 
+/**
+ * Auth rate limiters use express-rate-limit's default in-memory store.
+ * Note: In-memory counters are single-process only and reset on backend restart.
+ * Configure a shared distributed store (e.g., DB/Redis-backed store) before
+ * multi-process or clustered production deployment.
+ */
 const createAuthRateLimiter = ({ maxEnvKey, defaultMax, message }) =>
   rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -207,7 +270,9 @@ const recoveryRateLimiter = createAuthRateLimiter({
 
 module.exports = {
   authenticate,
+  requireAdminAccount,
   requirePermission,
+  requireAnyPermission,
   requireBranchScope,
   requireFarmScope,
   requireActiveAdminVisit,

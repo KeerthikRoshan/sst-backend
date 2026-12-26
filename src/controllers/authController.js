@@ -6,7 +6,17 @@ const { pool } = require('../config/database');
 
 const login = asyncHandler(async (req, res) => {
   const clientType = req.clientContext?.clientType || 'unknown';
-  const result = await authService.login(req.body, clientType);
+  const result = await authService.login(
+    {
+      accountType: req.body.accountType,
+      mobileNumber: req.body.mobileNumber,
+      password: req.body.password,
+      changePassword: req.body.changePassword,
+      newPassword: req.body.newPassword,
+      confirmPassword: req.body.confirmPassword
+    },
+    clientType
+  );
   return sendSuccess(res, 'Authentication processed.', result, 200);
 });
 
@@ -49,10 +59,11 @@ const issueTempCredential = asyncHandler(async (req, res) => {
         requestPath: req.originalUrl,
         body: req.body
       },
-      async () => {
+      async (txConn) => {
         const result = await authService.issueTemporaryCredential({
           actorUserId,
-          targetUserId: req.body.targetUserId
+          targetUserId: req.body.targetUserId,
+          connection: txConn
         });
         return { statusCode: 201, body: { status: 1, success: true, message: 'Temporary credential issued.', data: result } };
       }
@@ -129,19 +140,30 @@ const initiateAdminRecoveryCase = asyncHandler(async (req, res) => {
 const approveAdminRecoveryCase = asyncHandler(async (req, res) => {
   const result = await authService.approveAdminRecoveryCase({
     actorUserId: req.auth.user.id,
-    caseId: req.params.caseId
+    caseId: req.params.caseId,
+    currentPassword: req.body.currentPassword
   });
   return sendSuccess(res, 'Administrator recovery case approved by custodian.', result, 200);
+});
+
+const cancelAdminRecoveryCase = asyncHandler(async (req, res) => {
+  const result = await authService.cancelAdminRecoveryCase({
+    actorUserId: req.auth.user.id,
+    caseId: req.params.caseId,
+    currentPassword: req.body.currentPassword,
+    reason: req.body.reason || null
+  });
+  return sendSuccess(res, 'Administrator recovery case cancelled.', result, 200);
 });
 
 const confirmAdminAuthenticatorReplacement = asyncHandler(async (req, res) => {
   const result = await authService.confirmAdminAuthenticatorReplacement({
     caseId: req.params.caseId,
     approvalToken: req.body.approvalToken,
-    code: req.body.code,
-    setup: req.body.setup
+    newPassword: req.body.newPassword,
+    confirmPassword: req.body.confirmPassword
   });
-  return sendSuccess(res, 'Administrator replacement authenticator processed.', result, 200);
+  return sendSuccess(res, 'Administrator recovery password reset confirmed.', result, 200);
 });
 
 const disableUser = asyncHandler(async (req, res) => {
@@ -180,6 +202,7 @@ module.exports = {
   assignCustodian,
   initiateAdminRecoveryCase,
   approveAdminRecoveryCase,
+  cancelAdminRecoveryCase,
   confirmAdminAuthenticatorReplacement,
   disableUser,
   branchScopeCheck,

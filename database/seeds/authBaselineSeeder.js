@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const bcrypt = require('bcrypt');
-const { runInTransaction } = require('../../src/config/database');
+const { pool, runInTransaction, closePool } = require('../../src/config/database');
+const { normalizeMobileNumber } = require('../../src/utils/mobileNumber');
 
 const BCRYPT_COST = 10;
 
@@ -120,20 +121,138 @@ const seedBaselineRbac = async (customPool) => {
       }
     }
 
-    const bootstrapUser = process.env.SST_BOOTSTRAP_ADMIN_USERNAME;
-    const bootstrapPass = process.env.SST_BOOTSTRAP_ADMIN_PASSWORD;
-    if (bootstrapUser && bootstrapPass) {
-      const [uRows] = await conn.execute('SELECT id FROM users WHERE username = ? LIMIT 1;', [
-        bootstrapUser
-      ]);
-      if (uRows.length === 0) {
-        const adminId = crypto.randomUUID();
-        const hash = await bcrypt.hash(bootstrapPass, BCRYPT_COST);
-        await conn.execute(
-          `INSERT INTO users (id, username, full_name, password_hash, role_id, status, must_change_password, created_at_utc, updated_at_utc)
-           VALUES (?, ?, 'SST System Admin', ?, ?, 'ACTIVE', 1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3));`,
-          [adminId, bootstrapUser, hash, roleMap.get('SUPER_ADMIN')]
+    const rawPhone = process.env.SST_BOOTSTRAP_ADMIN_PHONE;
+    const rawUsername = process.env.SST_BOOTSTRAP_ADMIN_USERNAME;
+    const rawPassword = process.env.SST_BOOTSTRAP_ADMIN_PASSWORD;
+
+    const hasRawPhone = typeof rawPhone === 'string' && rawPhone.length > 0;
+    let normalizedPhone = null;
+    if (hasRawPhone) {
+      normalizedPhone = normalizeMobileNumber(rawPhone);
+      if (!normalizedPhone) {
+        throw new Error(
+          'Invalid SST_BOOTSTRAP_ADMIN_PHONE configuration. Expected a valid 10-digit Indian or E.164 mobile number.'
         );
+      }
+    }
+
+    const bootstrapUsername =
+      typeof rawUsername === 'string' ? rawUsername.trim() : '';
+    const bootstrapPassword =
+      typeof rawPassword === 'string' ? rawPassword : '';
+
+    if (typeof rawUsername === 'string' && rawUsername.length > 0 && bootstrapUsername.length < 3) {
+      throw new Error(
+        'Invalid SST_BOOTSTRAP_ADMIN_USERNAME configuration. Expected at least 3 non-whitespace characters.'
+      );
+    }
+
+    if (bootstrapPassword && bootstrapPassword.length < 8) {
+      throw new Error(
+        'Invalid SST_BOOTSTRAP_ADMIN_PASSWORD configuration. Initial administrator password must be at least 8 characters long.'
+      );
+    }
+
+    if (normalizedPhone || bootstrapUsername || bootstrapPassword) {
+      const superAdminRoleId = roleMap.get('SUPER_ADMIN');
+      if (!superAdminRoleId) {
+        throw new Error('SUPER_ADMIN role must exist before bootstrap provisioning.');
+      }
+
+      const phoneOwner = normalizedPhone
+        ? (
+            await conn.execute(
+              `SELECT u.id, u.username, u.phone, r.code AS role_code, r.is_wildcard_admin
+               FROM users u
+               INNER JOIN roles r ON r.id = u.role_id
+               WHERE u.phone = ?
+               LIMIT 1
+               FOR UPDATE;`,
+              [normalizedPhone]
+            )
+          )[0][0] || null
+        : null;
+
+      const lookupUsername = bootstrapUsername || normalizedPhone || '';
+      const existingByUsername = lookupUsername
+        ? (
+            await conn.execute(
+              `SELECT u.id, u.username, u.phone, r.code AS role_code, r.is_wildcard_admin
+               FROM users u
+               INNER JOIN roles r ON r.id = u.role_id
+               WHERE u.username = ?
+               LIMIT 1
+               FOR UPDATE;`,
+              [lookupUsername]
+            )
+          )[0][0] || null
+        : null;
+
+      if (existingByUsername) {
+        if (existingByUsername.role_code !== 'SUPER_ADMIN' || !existingByUsername.is_wildcard_admin) {
+          throw new Error('Configured bootstrap target user is not an active SUPER_ADMIN account.');
+        }
+
+        if (normalizedPhone) {
+          if (existingByUsername.phone === normalizedPhone) {
+            // Idempotent repeat execution on the same bootstrap administrator; never overwrites password or phone
+          } else if (existingByUsername.phone !== null) {
+            throw new Error(
+              'Target bootstrap administrator already has a populated mobile number; refusing to overwrite without explicit authorization.'
+            );
+          } else {
+            if (phoneOwner && phoneOwner.id !== existingByUsername.id) {
+              throw new Error(
+                'Configured SST_BOOTSTRAP_ADMIN_PHONE is already assigned to another user account.'
+              );
+            }
+            await conn.execute(
+              `UPDATE users
+               SET phone = ?,
+                   version = version + 1,
+                   updated_at_utc = UTC_TIMESTAMP(3)
+               WHERE id = ?;`,
+              [normalizedPhone, existingByUsername.id]
+            );
+          }
+        }
+      } else {
+        if (phoneOwner) {
+          throw new Error(
+            'Configured SST_BOOTSTRAP_ADMIN_PHONE is already assigned to another user account.'
+          );
+        }
+
+        if ((bootstrapUsername || bootstrapPassword) && !normalizedPhone) {
+          throw new Error(
+            'SST_BOOTSTRAP_ADMIN_PHONE is required to provision a new bootstrap administrator.'
+          );
+        }
+
+        if (normalizedPhone && !bootstrapPassword) {
+          if (bootstrapUsername) {
+            throw new Error(
+              'SST_BOOTSTRAP_ADMIN_USERNAME did not match an existing administrator and SST_BOOTSTRAP_ADMIN_PASSWORD was not provided for initial creation.'
+            );
+          }
+          throw new Error(
+            'SST_BOOTSTRAP_ADMIN_USERNAME (to provision an existing admin with NULL phone) or SST_BOOTSTRAP_ADMIN_PASSWORD (for initial admin creation) is required.'
+          );
+        }
+
+        if (normalizedPhone && bootstrapUsername && bootstrapPassword) {
+          const adminId = crypto.randomUUID();
+          const hash = await bcrypt.hash(bootstrapPassword, BCRYPT_COST);
+          await conn.execute(
+            `INSERT INTO users (id, username, full_name, phone, password_hash, role_id, status, must_change_password, created_at_utc, updated_at_utc)
+             VALUES (?, ?, 'SST System Admin', ?, ?, ?, 'ACTIVE', 1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3));`,
+            [adminId, bootstrapUsername, normalizedPhone, hash, superAdminRoleId]
+          );
+        } else if (normalizedPhone && !bootstrapUsername && bootstrapPassword) {
+          throw new Error(
+            'SST_BOOTSTRAP_ADMIN_USERNAME is required alongside SST_BOOTSTRAP_ADMIN_PHONE and SST_BOOTSTRAP_ADMIN_PASSWORD.'
+          );
+        }
       }
     }
 
@@ -149,3 +268,24 @@ module.exports = {
   BASE_ROLES,
   seedBaselineRbac
 };
+
+if (require.main === module) {
+  require('dotenv').config();
+  const { runMigrations } = require('../migrate');
+  runMigrations({ silent: true })
+    .then(() => seedBaselineRbac(pool))
+    .then((res) => {
+      console.log(
+        `[Seeder] Baseline RBAC & bootstrap admin check complete (roles=${res.rolesSeeded}, permissions=${res.permissionsSeeded}).`
+      );
+      return closePool(pool);
+    })
+    .then(() => process.exit(0))
+    .catch(async (err) => {
+      console.error('[Seeder Error]:', err.message);
+      try {
+        await closePool(pool);
+      } catch (_) {}
+      process.exit(1);
+    });
+}

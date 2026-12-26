@@ -206,11 +206,22 @@ const createAdminRecoveryCase = async (
   );
 };
 
+const getAdminRecoveryCaseMeta = async (db, caseId) => {
+  const [rows] = await db.execute(
+    `SELECT id, target_admin_user_id, custodian_user_id, initiated_by_user_id
+     FROM admin_recovery_cases
+     WHERE id = ?
+     LIMIT 1;`,
+    [caseId]
+  );
+  return rows[0] || null;
+};
+
 const getAdminRecoveryCaseForUpdate = async (conn, caseId) => {
   const [rows] = await conn.execute(
     `SELECT id, target_admin_user_id, custodian_user_id, initiated_by_user_id,
             case_reference, status, approval_token_hash,
-            approved_at_utc, approval_expires_at_utc, replacement_deadline_utc, confirmed_at_utc,
+            approved_at_utc, approval_expires_at_utc, replacement_deadline_utc, confirmed_at_utc, created_at_utc,
             (approval_expires_at_utc IS NOT NULL AND approval_expires_at_utc > UTC_TIMESTAMP(3)) AS is_approval_active,
             (replacement_deadline_utc IS NOT NULL AND replacement_deadline_utc > UTC_TIMESTAMP(3)) AS is_replacement_active
      FROM admin_recovery_cases
@@ -220,6 +231,47 @@ const getAdminRecoveryCaseForUpdate = async (conn, caseId) => {
     [caseId]
   );
   return rows[0] || null;
+};
+
+const supersedeOpenAdminRecoveryCases = async (conn, { targetAdminUserId }) => {
+  const [openRows] = await conn.execute(
+    `SELECT id, case_reference, status
+     FROM admin_recovery_cases
+     WHERE target_admin_user_id = ? AND status IN ('PENDING_APPROVAL', 'APPROVED')
+     ORDER BY id ASC
+     FOR UPDATE;`,
+    [targetAdminUserId]
+  );
+
+  if (openRows.length > 0) {
+    await conn.execute(
+      `UPDATE admin_recovery_cases
+       SET status = 'CANCELLED',
+           approval_token_hash = NULL,
+           approval_expires_at_utc = NULL,
+           replacement_deadline_utc = NULL
+       WHERE target_admin_user_id = ? AND status IN ('PENDING_APPROVAL', 'APPROVED');`,
+      [targetAdminUserId]
+    );
+  }
+
+  return openRows;
+};
+
+const hasNewerRecoveryCaseForTarget = async (conn, { targetAdminUserId, caseId, afterCreatedAtUtc }) => {
+  const [rows] = await conn.execute(
+    `SELECT id
+     FROM admin_recovery_cases
+     WHERE target_admin_user_id = ?
+       AND id <> ?
+       AND (
+         (created_at_utc > ? AND status IN ('PENDING_APPROVAL', 'APPROVED', 'CONFIRMED'))
+         OR status IN ('PENDING_APPROVAL', 'APPROVED')
+       )
+     LIMIT 1;`,
+    [targetAdminUserId, caseId, afterCreatedAtUtc]
+  );
+  return rows.length > 0;
 };
 
 const approveAdminRecoveryCase = async (
@@ -255,7 +307,22 @@ const approveAdminRecoveryCase = async (
 
 const markAdminRecoveryCaseExpired = async (conn, caseId) => {
   await conn.execute(
-    "UPDATE admin_recovery_cases SET status = 'EXPIRED' WHERE id = ? AND status = 'APPROVED';",
+    `UPDATE admin_recovery_cases
+     SET status = 'EXPIRED',
+         approval_token_hash = NULL
+     WHERE id = ? AND status = 'APPROVED';`,
+    [caseId]
+  );
+};
+
+const cancelAdminRecoveryCase = async (conn, caseId) => {
+  await conn.execute(
+    `UPDATE admin_recovery_cases
+     SET status = 'CANCELLED',
+         approval_token_hash = NULL,
+         approval_expires_at_utc = NULL,
+         replacement_deadline_utc = NULL
+     WHERE id = ? AND status IN ('PENDING_APPROVAL', 'APPROVED');`,
     [caseId]
   );
 };
@@ -286,8 +353,12 @@ module.exports = {
   upsertAdminCustodian,
   getActiveCustodianForAdmin,
   createAdminRecoveryCase,
+  getAdminRecoveryCaseMeta,
   getAdminRecoveryCaseForUpdate,
+  supersedeOpenAdminRecoveryCases,
+  hasNewerRecoveryCaseForTarget,
   approveAdminRecoveryCase,
   markAdminRecoveryCaseExpired,
+  cancelAdminRecoveryCase,
   confirmAdminRecoveryCase
 };

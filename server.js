@@ -6,6 +6,7 @@ const app = require('./src/app');
 const { testConnection, closePool } = require('./src/config/database');
 
 const PORT = parseInt(process.env.PORT, 10) || 5000;
+const HOST = (process.env.HOST || '0.0.0.0').trim();
 
 let server;
 
@@ -16,8 +17,8 @@ const startServer = async () => {
       console.warn('[Server] Database unreachable on startup; starting in degraded mode.');
     }
 
-    server = app.listen(PORT, () => {
-      console.log(`[Server] SST Backend listening on port ${PORT} (${process.env.NODE_ENV || 'development'})`);
+    server = app.listen(PORT, HOST, () => {
+      console.log(`[Server] SST Backend listening on http://${HOST}:${PORT} (${process.env.NODE_ENV || 'development'})`);
     });
   } catch (error) {
     console.error('[Server] Startup failed:', error.code || error.message);

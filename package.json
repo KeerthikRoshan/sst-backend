@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node server.js",
     "migrate": "node database/migrate.js",
+    "seed": "node database/seeds/authBaselineSeeder.js",
     "test": "node --test --test-concurrency=1 tests/*.test.js"
   },
   "keywords": [

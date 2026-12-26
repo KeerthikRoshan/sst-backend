@@ -4,9 +4,12 @@ const helmet = require('helmet');
 const morgan = require('morgan');
 const { testConnection } = require('./config/database');
 const authRoutes = require('./routes/authRoutes');
+const adminRoutes = require('./routes/adminRoutes');
+const foundationRoutes = require('./routes/foundationRoutes');
+const catalogueRoutes = require('./routes/catalogueRoutes');
 const authController = require('./controllers/authController');
 const { authenticate } = require('./middleware/authMiddleware');
-const { extractClientContext, noCacheHeaders } = require('./middleware/clientContextMiddleware');
+const { extractClientContext, noCacheHeaders, requireSstWriteHeader } = require('./middleware/clientContextMiddleware');
 const { notFoundHandler, errorHandler } = require('./middleware/errorMiddleware');
 const { sendSuccess } = require('./utils/response');
 
@@ -79,7 +82,11 @@ const healthHandler = async (_req, res) => {
 
 app.get('/health', healthHandler);
 app.get('/api/v1/health', healthHandler);
+app.use('/api/v1', requireSstWriteHeader);
 app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/admin', adminRoutes);
+app.use('/api/v1', foundationRoutes);
+app.use('/api/v1', catalogueRoutes);
 app.get('/api/v1/me', noCacheHeaders, authenticate, authController.getMe);
 
 app.use(notFoundHandler);

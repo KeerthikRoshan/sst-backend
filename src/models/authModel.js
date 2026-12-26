@@ -1,6 +1,60 @@
 const crypto = require('crypto');
 const { sanitizeAuditMetadata } = require('../utils/securityCrypto');
 
+const findUsersByIdsForUpdate = async (conn, userIds = []) => {
+  const uniqueSorted = Array.from(new Set(userIds.filter(Boolean))).sort();
+  if (uniqueSorted.length === 0) return [];
+  const placeholders = uniqueSorted.map(() => '?').join(',');
+  const [rows] = await conn.execute(
+    `SELECT u.id, u.username, u.full_name, u.phone, u.email, u.password_hash,
+            u.role_id, u.primary_branch_id, u.status, u.must_change_password,
+            u.version,
+            r.code AS role_code, r.name AS role_name, r.is_wildcard_admin,
+            r.scope_mode, r.status AS role_status
+     FROM users u
+     INNER JOIN roles r ON r.id = u.role_id
+     WHERE u.id IN (${placeholders})
+     ORDER BY u.id ASC
+     FOR UPDATE;`,
+    uniqueSorted
+  );
+  return rows;
+};
+
+const findUserByIdForUpdate = async (conn, userId) => {
+  const [rows] = await conn.execute(
+    `SELECT u.id, u.username, u.full_name, u.phone, u.email, u.password_hash,
+            u.role_id, u.primary_branch_id, u.status, u.must_change_password,
+            u.version,
+            r.code AS role_code, r.name AS role_name, r.is_wildcard_admin,
+            r.scope_mode, r.status AS role_status
+     FROM users u
+     INNER JOIN roles r ON r.id = u.role_id
+     WHERE u.id = ?
+     LIMIT 1
+     FOR UPDATE;`,
+    [userId]
+  );
+  return rows[0] || null;
+};
+
+const findUserByPhoneForUpdate = async (conn, phone) => {
+  const [rows] = await conn.execute(
+    `SELECT u.id, u.username, u.full_name, u.phone, u.email, u.password_hash,
+            u.role_id, u.primary_branch_id, u.status, u.must_change_password,
+            u.version,
+            r.code AS role_code, r.name AS role_name, r.is_wildcard_admin,
+            r.scope_mode, r.status AS role_status
+     FROM users u
+     INNER JOIN roles r ON r.id = u.role_id
+     WHERE u.phone = ?
+     LIMIT 1
+     FOR UPDATE;`,
+    [phone]
+  );
+  return rows[0] || null;
+};
+
 const findUserByUsernameForUpdate = async (conn, username) => {
   const [rows] = await conn.execute(
     `SELECT u.id, u.username, u.full_name, u.phone, u.email, u.password_hash,
@@ -52,21 +106,23 @@ const loadUserAccessContext = async (db, userId) => {
   );
 
   const [farmRows] = await db.execute(
-    `SELECT ufa.farm_id, ufa.branch_id
+    `SELECT ufa.farm_id, ufa.branch_id, f.code AS farm_code, f.name AS farm_name
      FROM user_farm_assignments ufa
      INNER JOIN farms f ON f.branch_id = ufa.branch_id AND f.id = ufa.farm_id
-     WHERE ufa.user_id = ? AND ufa.is_active = 1 AND f.status = 'ACTIVE';`,
-    [userId]
-  );
-
-  const [mfaRows] = await db.execute(
-    'SELECT status, enrolled_at_utc FROM user_mfa_state WHERE user_id = ? LIMIT 1;',
+     INNER JOIN branches b ON b.id = f.branch_id
+     WHERE ufa.user_id = ? AND ufa.is_active = 1 AND f.status = 'ACTIVE' AND b.status = 'ACTIVE';`,
     [userId]
   );
 
   const branchSet = new Set(branchRows.map((r) => r.branch_id));
   if (user.primary_branch_id) {
-    branchSet.add(user.primary_branch_id);
+    const [primaryRows] = await db.execute(
+      `SELECT id FROM branches WHERE id = ? AND status = 'ACTIVE' LIMIT 1;`,
+      [user.primary_branch_id]
+    );
+    if (primaryRows.length > 0) {
+      branchSet.add(primaryRows[0].id);
+    }
   }
 
   return {
@@ -77,8 +133,6 @@ const loadUserAccessContext = async (db, userId) => {
     email: user.email,
     status: user.status,
     mustChangePassword: Boolean(user.must_change_password),
-    authenticatorOptOut: Boolean(user.authenticator_opt_out),
-    mfaStatus: mfaRows[0]?.status || 'NOT_ENROLLED',
     role: {
       id: user.role_id,
       code: user.role_code,
@@ -89,7 +143,13 @@ const loadUserAccessContext = async (db, userId) => {
     },
     permissions: permRows.map((r) => r.perm_key),
     assignedBranchIds: Array.from(branchSet),
-    assignedFarms: farmRows.map((r) => ({ farmId: r.farm_id, branchId: r.branch_id })),
+    assignedFarms: farmRows.map((r) => ({
+      id: r.farm_id,
+      farmId: r.farm_id,
+      code: r.farm_code,
+      name: r.farm_name,
+      branchId: r.branch_id
+    })),
     assignedFarmIds: farmRows.map((r) => r.farm_id),
     version: user.version
   };
@@ -202,6 +262,7 @@ const createAuthSession = async (
     accessTokenHash,
     refreshTokenHash,
     clientType,
+    accountType = null,
     accessTtlMinutes,
     refreshTtlDays,
     rotatedFromSessionId = null
@@ -210,11 +271,11 @@ const createAuthSession = async (
   await conn.execute(
     `INSERT INTO auth_sessions (
       id, user_id, token_family_id, access_token_hash, refresh_token_hash,
-      client_type, access_expires_at_utc, refresh_expires_at_utc,
+      client_type, account_type, access_expires_at_utc, refresh_expires_at_utc,
       rotated_from_session_id, created_at_utc
     ) VALUES (
       ?, ?, ?, ?, ?,
-      ?, DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? MINUTE), DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? DAY),
+      ?, ?, DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? MINUTE), DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? DAY),
       ?, UTC_TIMESTAMP(3)
     );`,
     [
@@ -224,6 +285,7 @@ const createAuthSession = async (
       accessTokenHash,
       refreshTokenHash,
       clientType || null,
+      accountType || null,
       accessTtlMinutes,
       refreshTtlDays,
       rotatedFromSessionId
@@ -239,7 +301,7 @@ const createAuthSession = async (
 
 const findSessionByAccessHash = async (db, accessTokenHash) => {
   const [rows] = await db.execute(
-    `SELECT id, user_id, token_family_id, access_expires_at_utc, refresh_expires_at_utc,
+    `SELECT id, user_id, token_family_id, account_type, access_expires_at_utc, refresh_expires_at_utc,
             revoked_at_utc,
             (access_expires_at_utc > UTC_TIMESTAMP(3)) AS is_access_valid
      FROM auth_sessions
@@ -252,9 +314,13 @@ const findSessionByAccessHash = async (db, accessTokenHash) => {
 
 const findSessionByRefreshHashForUpdate = async (conn, refreshTokenHash) => {
   const [rows] = await conn.execute(
-    `SELECT id, user_id, token_family_id, client_type,
+    `SELECT id, user_id, token_family_id, client_type, account_type,
             refresh_expires_at_utc, consumed_at_utc, revoked_at_utc,
-            (refresh_expires_at_utc > UTC_TIMESTAMP(3)) AS is_refresh_valid
+            revoke_reason, rotated_to_session_id,
+            grace_replay_expires_at_utc, grace_replay_encrypted_payload,
+            grace_replay_count,
+            (refresh_expires_at_utc > UTC_TIMESTAMP(3)) AS is_refresh_valid,
+            (grace_replay_expires_at_utc IS NOT NULL AND grace_replay_expires_at_utc > UTC_TIMESTAMP(3)) AS is_grace_active
      FROM auth_sessions
      WHERE refresh_token_hash = ?
      LIMIT 1
@@ -264,12 +330,68 @@ const findSessionByRefreshHashForUpdate = async (conn, refreshTokenHash) => {
   return rows[0] || null;
 };
 
+const findSessionByIdForUpdate = async (conn, sessionId) => {
+  const [rows] = await conn.execute(
+    `SELECT id, user_id, token_family_id, client_type, account_type,
+            access_expires_at_utc, refresh_expires_at_utc,
+            consumed_at_utc, revoked_at_utc, revoke_reason,
+            (refresh_expires_at_utc > UTC_TIMESTAMP(3)) AS is_refresh_valid
+     FROM auth_sessions
+     WHERE id = ?
+     LIMIT 1
+     FOR UPDATE;`,
+    [sessionId]
+  );
+  return rows[0] || null;
+};
+
+const markSessionRotatedWithGrace = async (
+  conn,
+  { sessionId, rotatedToSessionId, graceSeconds, encryptedReplayPayload }
+) => {
+  await conn.execute(
+    `UPDATE auth_sessions
+     SET consumed_at_utc = COALESCE(consumed_at_utc, UTC_TIMESTAMP(3)),
+         revoked_at_utc = COALESCE(revoked_at_utc, UTC_TIMESTAMP(3)),
+         revoke_reason = COALESCE(revoke_reason, 'ROTATED'),
+         rotated_to_session_id = ?,
+         grace_replay_expires_at_utc = DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? SECOND),
+         grace_replay_encrypted_payload = ?,
+         grace_replay_count = 0
+     WHERE id = ?;`,
+    [rotatedToSessionId, graceSeconds, encryptedReplayPayload, sessionId]
+  );
+};
+
+const recordGraceReplayUse = async (conn, { sessionId, wipeAfter = false }) => {
+  await conn.execute(
+    `UPDATE auth_sessions
+     SET grace_replay_count = grace_replay_count + 1,
+         grace_replay_encrypted_payload = IF(?, NULL, grace_replay_encrypted_payload),
+         grace_replay_expires_at_utc = IF(?, NULL, grace_replay_expires_at_utc)
+     WHERE id = ?;`,
+    [wipeAfter ? 1 : 0, wipeAfter ? 1 : 0, sessionId]
+  );
+};
+
+const wipeGraceReplayPayloadForSession = async (conn, sessionId) => {
+  await conn.execute(
+    `UPDATE auth_sessions
+     SET grace_replay_encrypted_payload = NULL,
+         grace_replay_expires_at_utc = NULL
+     WHERE id = ?;`,
+    [sessionId]
+  );
+};
+
 const consumeAndRevokeSession = async (conn, sessionId, reason) => {
   await conn.execute(
     `UPDATE auth_sessions
      SET consumed_at_utc = COALESCE(consumed_at_utc, UTC_TIMESTAMP(3)),
          revoked_at_utc = COALESCE(revoked_at_utc, UTC_TIMESTAMP(3)),
-         revoke_reason = COALESCE(revoke_reason, ?)
+         revoke_reason = COALESCE(revoke_reason, ?),
+         grace_replay_encrypted_payload = NULL,
+         grace_replay_expires_at_utc = NULL
      WHERE id = ?;`,
     [reason, sessionId]
   );
@@ -279,8 +401,10 @@ const revokeSessionFamily = async (conn, tokenFamilyId, reason) => {
   await conn.execute(
     `UPDATE auth_sessions
      SET revoked_at_utc = COALESCE(revoked_at_utc, UTC_TIMESTAMP(3)),
-         revoke_reason = COALESCE(revoke_reason, ?)
-     WHERE token_family_id = ? AND revoked_at_utc IS NULL;`,
+         revoke_reason = COALESCE(revoke_reason, ?),
+         grace_replay_encrypted_payload = NULL,
+         grace_replay_expires_at_utc = NULL
+     WHERE token_family_id = ?;`,
     [reason, tokenFamilyId]
   );
 };
@@ -288,9 +412,11 @@ const revokeSessionFamily = async (conn, tokenFamilyId, reason) => {
 const revokeAllUserSessions = async (conn, userId, reason) => {
   await conn.execute(
     `UPDATE auth_sessions
-     SET revoked_at_utc = UTC_TIMESTAMP(3),
-         revoke_reason = ?
-     WHERE user_id = ? AND revoked_at_utc IS NULL;`,
+     SET revoked_at_utc = COALESCE(revoked_at_utc, UTC_TIMESTAMP(3)),
+         revoke_reason = COALESCE(revoke_reason, ?),
+         grace_replay_encrypted_payload = NULL,
+         grace_replay_expires_at_utc = NULL
+     WHERE user_id = ?;`,
     [reason, userId]
   );
 };
@@ -325,7 +451,163 @@ const getFarmById = async (db, farmId) => {
   return rows[0] || null;
 };
 
+const getActiveRoleByCode = async (db, code) => {
+  const [rows] = await db.execute(
+    `SELECT id, code, name, is_wildcard_admin, scope_mode, status
+     FROM roles
+     WHERE code = ? AND status = 'ACTIVE'
+     LIMIT 1;`,
+    [code]
+  );
+  return rows[0] || null;
+};
+
+const listActiveBranchesAndFarms = async (db) => {
+  const [branches] = await db.execute(
+    `SELECT id, code, name, status
+     FROM branches
+     WHERE status = 'ACTIVE'
+     ORDER BY name ASC, code ASC;`
+  );
+  const [farms] = await db.execute(
+    `SELECT f.id, f.branch_id AS branchId, f.code, f.name, f.status
+     FROM farms f
+     INNER JOIN branches b ON b.id = f.branch_id
+     WHERE f.status = 'ACTIVE' AND b.status = 'ACTIVE'
+     ORDER BY f.name ASC, f.code ASC;`
+  );
+  return { branches, farms };
+};
+
+const mapFarmerRow = async (db, row) => {
+  const [farmRows] = await db.execute(
+    `SELECT ufa.farm_id AS id, ufa.branch_id AS branchId, f.code, f.name
+     FROM user_farm_assignments ufa
+     INNER JOIN farms f ON f.id = ufa.farm_id AND f.branch_id = ufa.branch_id
+     WHERE ufa.user_id = ? AND ufa.is_active = 1
+     ORDER BY f.name ASC;`,
+    [row.id]
+  );
+  return {
+    id: row.id,
+    username: row.username,
+    fullName: row.fullName,
+    phone: row.phone,
+    email: row.email,
+    status: row.status,
+    primaryBranchId: row.primaryBranchId,
+    primaryBranchName: row.primaryBranchName || null,
+    mustChangePassword: Boolean(row.mustChangePassword),
+    activeSessionCount: Number(row.activeSessionCount || 0),
+    assignedFarms: farmRows,
+    createdAtUtc: row.createdAtUtc,
+    updatedAtUtc: row.updatedAtUtc || row.createdAtUtc
+  };
+};
+
+const listFarmerAccounts = async (db, { limit = null } = {}) => {
+  const limitClause = Number.isInteger(limit) && limit > 0 ? ` LIMIT ${limit}` : '';
+  const [rows] = await db.execute(
+    `SELECT u.id, u.username, u.full_name AS fullName, u.phone, u.email,
+            u.status, u.primary_branch_id AS primaryBranchId, b.name AS primaryBranchName,
+            u.must_change_password AS mustChangePassword,
+            u.created_at_utc AS createdAtUtc, u.updated_at_utc AS updatedAtUtc,
+            (
+              SELECT COUNT(*)
+              FROM auth_sessions s
+              WHERE s.user_id = u.id
+                AND s.revoked_at_utc IS NULL
+                AND s.refresh_expires_at_utc > UTC_TIMESTAMP(3)
+            ) AS activeSessionCount
+     FROM users u
+     INNER JOIN roles r ON r.id = u.role_id
+     LEFT JOIN branches b ON b.id = u.primary_branch_id
+     WHERE r.code = 'FARMER'
+     ORDER BY u.created_at_utc DESC${limitClause};`
+  );
+  const farmers = [];
+  for (const row of rows) {
+    farmers.push(await mapFarmerRow(db, row));
+  }
+  return farmers;
+};
+
+const getFarmerAccountById = async (db, farmerId) => {
+  const [rows] = await db.execute(
+    `SELECT u.id, u.username, u.full_name AS fullName, u.phone, u.email,
+            u.status, u.primary_branch_id AS primaryBranchId, b.name AS primaryBranchName,
+            u.must_change_password AS mustChangePassword,
+            u.created_at_utc AS createdAtUtc, u.updated_at_utc AS updatedAtUtc,
+            (
+              SELECT COUNT(*)
+              FROM auth_sessions s
+              WHERE s.user_id = u.id
+                AND s.revoked_at_utc IS NULL
+                AND s.refresh_expires_at_utc > UTC_TIMESTAMP(3)
+            ) AS activeSessionCount
+     FROM users u
+     INNER JOIN roles r ON r.id = u.role_id
+     LEFT JOIN branches b ON b.id = u.primary_branch_id
+     WHERE u.id = ? AND r.code = 'FARMER'
+     LIMIT 1;`,
+    [farmerId]
+  );
+  if (!rows[0]) return null;
+  return mapFarmerRow(db, rows[0]);
+};
+
+const getAdminDashboardStats = async (db) => {
+  const [[branchStats]] = await db.execute(
+    `SELECT COUNT(*) AS activeBranches FROM branches WHERE status = 'ACTIVE';`
+  );
+  const [[farmStats]] = await db.execute(
+    `SELECT COUNT(*) AS activeFarms
+     FROM farms f
+     INNER JOIN branches b ON b.id = f.branch_id
+     WHERE f.status = 'ACTIVE' AND b.status = 'ACTIVE';`
+  );
+  const [[farmerStats]] = await db.execute(
+    `SELECT
+       COUNT(*) AS totalFarmers,
+       COALESCE(SUM(CASE WHEN u.status = 'ACTIVE' THEN 1 ELSE 0 END), 0) AS activeFarmers,
+       COALESCE(SUM(CASE WHEN u.status = 'DISABLED' THEN 1 ELSE 0 END), 0) AS disabledFarmers,
+       COALESCE(SUM(CASE WHEN u.status = 'ACTIVE' AND NOT EXISTS (
+         SELECT 1
+         FROM user_farm_assignments ufa
+         INNER JOIN farms f ON f.id = ufa.farm_id AND f.branch_id = ufa.branch_id AND f.status = 'ACTIVE'
+         INNER JOIN branches b ON b.id = f.branch_id AND b.status = 'ACTIVE'
+         WHERE ufa.user_id = u.id AND ufa.is_active = 1
+       ) THEN 1 ELSE 0 END), 0) AS unassignedFarmers
+     FROM users u
+     INNER JOIN roles r ON r.id = u.role_id
+     WHERE r.code = 'FARMER';`
+  );
+  const [[adminStats]] = await db.execute(
+    `SELECT COUNT(*) AS activeAdmins
+     FROM users u
+     INNER JOIN roles r ON r.id = u.role_id
+     WHERE r.code = 'SUPER_ADMIN' AND r.is_wildcard_admin = 1 AND u.status = 'ACTIVE';`
+  );
+  const recentFarmers = await listFarmerAccounts(db, { limit: 5 });
+
+  return {
+    counts: {
+      activeBranches: Number(branchStats.activeBranches || 0),
+      activeFarms: Number(farmStats.activeFarms || 0),
+      totalFarmers: Number(farmerStats.totalFarmers || 0),
+      activeFarmers: Number(farmerStats.activeFarmers || 0),
+      disabledFarmers: Number(farmerStats.disabledFarmers || 0),
+      unassignedFarmers: Number(farmerStats.unassignedFarmers || 0),
+      activeAdmins: Number(adminStats.activeAdmins || 0)
+    },
+    recentFarmers
+  };
+};
+
 module.exports = {
+  findUsersByIdsForUpdate,
+  findUserByIdForUpdate,
+  findUserByPhoneForUpdate,
   findUserByUsernameForUpdate,
   loadUserAccessContext,
   getMfaStateForUpdate,
@@ -337,11 +619,20 @@ module.exports = {
   createAuthSession,
   findSessionByAccessHash,
   findSessionByRefreshHashForUpdate,
+  findSessionByIdForUpdate,
+  markSessionRotatedWithGrace,
+  recordGraceReplayUse,
+  wipeGraceReplayPayloadForSession,
   consumeAndRevokeSession,
   revokeSessionFamily,
   revokeAllUserSessions,
   touchSessionLastSeen,
   createAuditLog,
   getBranchById,
-  getFarmById
+  getFarmById,
+  getActiveRoleByCode,
+  listActiveBranchesAndFarms,
+  listFarmerAccounts,
+  getFarmerAccountById,
+  getAdminDashboardStats
 };
