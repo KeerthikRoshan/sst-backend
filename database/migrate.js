@@ -3,6 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const mysql = require('mysql2/promise');
 const dotenv = require('dotenv');
+const { resolveDbConfig } = require('../src/config/database');
 
 dotenv.config();
 
@@ -10,22 +11,25 @@ const computeSha256 = (content) =>
   crypto.createHash('sha256').update(content, 'utf8').digest('hex');
 
 /**
- * Run sequential versioned SQL migrations against sst_poultry_db.
+ * Run sequential versioned SQL migrations against the target database.
+ * Connects directly to pre-created databases first (no global CREATE DATABASE permission required),
+ * and only auto-creates missing databases in non-production environments.
  * Records SHA-256 checksums inside schema_migrations; failed SQL never marks a migration applied.
  *
  * @param {Object} [options={}]
  * @returns {Promise<{ applied: string[], skipped: string[] }>}
  */
 const runMigrations = async (options = {}) => {
-  const dbConfig = {
-    host: options.host || process.env.DB_HOST || '127.0.0.1',
-    port: parseInt(options.port || process.env.DB_PORT, 10) || 3306,
-    user: options.user || process.env.DB_USER || 'root',
-    password: options.password ?? process.env.DB_PASSWORD ?? '',
-    multipleStatements: true
-  };
+  const dbConfig = resolveDbConfig({
+    host: options.host,
+    port: options.port,
+    user: options.user,
+    password: options.password,
+    database: options.database,
+    ssl: options.ssl
+  });
 
-  const dbName = options.database || process.env.DB_NAME || 'sst_poultry_db';
+  const dbName = dbConfig.database;
   const migrationsDir = options.migrationsDir || path.join(__dirname, 'migrations');
   const logger = options.silent ? () => {} : console.log;
 
@@ -34,12 +38,29 @@ const runMigrations = async (options = {}) => {
   const skipped = [];
 
   try {
-    connection = await mysql.createConnection(dbConfig);
+    try {
+      connection = await mysql.createConnection({
+        ...dbConfig,
+        database: dbName,
+        multipleStatements: true
+      });
+    } catch (connectErr) {
+      if (connectErr.code !== 'ER_BAD_DB_ERROR' || process.env.NODE_ENV === 'production') {
+        throw connectErr;
+      }
+
+      const { database: _omitDatabase, ...serverConfig } = dbConfig;
+      connection = await mysql.createConnection({
+        ...serverConfig,
+        multipleStatements: true
+      });
+      await connection.query(
+        `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
+      );
+      await connection.query(`USE \`${dbName}\`;`);
+    }
+
     await connection.query("SET time_zone = '+00:00', collation_connection = 'utf8mb4_unicode_ci';");
-    await connection.query(
-      `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
-    );
-    await connection.query(`USE \`${dbName}\`;`);
 
     await connection.query(`
       CREATE TABLE IF NOT EXISTS \`schema_migrations\` (
