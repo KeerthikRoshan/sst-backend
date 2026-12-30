@@ -7,6 +7,7 @@ const authRoutes = require('./routes/authRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const foundationRoutes = require('./routes/foundationRoutes');
 const catalogueRoutes = require('./routes/catalogueRoutes');
+const accountingFoundationRoutes = require('./routes/accountingFoundationRoutes');
 const authController = require('./controllers/authController');
 const { authenticate } = require('./middleware/authMiddleware');
 const { extractClientContext, noCacheHeaders, requireSstWriteHeader } = require('./middleware/clientContextMiddleware');
@@ -87,6 +88,7 @@ app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/admin', adminRoutes);
 app.use('/api/v1', foundationRoutes);
 app.use('/api/v1', catalogueRoutes);
+app.use('/api/v1/accounting', accountingFoundationRoutes);
 app.get('/api/v1/me', noCacheHeaders, authenticate, authController.getMe);
 
 app.use(notFoundHandler);

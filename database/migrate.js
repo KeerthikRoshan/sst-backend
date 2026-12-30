@@ -101,7 +101,15 @@ const runMigrations = async (options = {}) => {
       }
 
       logger(`[Migration] Applying ${file}...`);
-      await connection.query(sqlContent);
+      try {
+        await connection.query(sqlContent);
+      } catch (migErr) {
+        const wrapped = new Error(`Migration failed in ${file}: ${migErr.message}`);
+        wrapped.cause = migErr;
+        wrapped.code = migErr.code;
+        wrapped.failedFile = file;
+        throw wrapped;
+      }
       await connection.execute(
         'INSERT INTO `schema_migrations` (`name`, `checksum_sha256`, `applied_at_utc`) VALUES (?, ?, UTC_TIMESTAMP(3));',
         [file, checksum]

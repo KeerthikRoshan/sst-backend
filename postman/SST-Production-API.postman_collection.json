@@ -1,0 +1,5131 @@
+{
+  "info": {
+    "_postman_id": "7d5e9c10-2026-4b68-bb2e-1ceb390377ec",
+    "name": "SST Production API (Live Verification)",
+    "description": "Complete production API verification suite for SST Poultry Farm Management System (https://api.sst.pixelplot.in). Covers all 72 backend routes + negative checks across 15 folders. All POST/PUT/PATCH write requests are tagged [MANUAL / NOT RUN] and must not be executed automatically.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Health & Connectivity",
+      "item": [
+        {
+          "name": "GET Root Health (/health)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Verifies Express service and UTC MariaDB pool connectivity without /api/v1 prefix."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Database CONNECTED_UTC in production\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.success).to.eql(true);",
+                  "  pm.expect(j.data.status).to.eql(\"UP\");",
+                  "  pm.expect(j.data.database).to.eql(\"CONNECTED_UTC\");",
+                  "  pm.expect(j.data.environment).to.eql(\"production\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET API v1 Health (/api/v1/health)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "health"
+              ]
+            },
+            "description": "Verifies /api/v1 health endpoint and MariaDB UTC connectivity."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Database CONNECTED_UTC\", () => {",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.data.status).to.eql(\"UP\");",
+                  "  pm.expect(j.data.database).to.eql(\"CONNECTED_UTC\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Authentication",
+      "item": [
+        {
+          "name": "POST Admin Login (/api/v1/auth/login)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Authenticate using manually configured {{adminMobileNumber}} and {{adminPassword}} environment variables. Saves accessToken and refreshToken automatically when authStatus === AUTHENTICATED.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountType\": \"{{adminAccountType}}\",\n  \"mobileNumber\": \"{{adminMobileNumber}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Login returned 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "if (j.data && j.data.authStatus === \"AUTHENTICATED\") {",
+                  "  pm.environment.set(\"accessToken\", j.data.accessToken);",
+                  "  pm.environment.set(\"refreshToken\", j.data.refreshToken);",
+                  "  if (j.data.user && j.data.user.id) pm.environment.set(\"adminUserId\", j.data.user.id);",
+                  "  pm.test(\"Tokens stored in environment\", () => {",
+                  "    pm.expect(j.data.accessToken).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(j.data.refreshToken).to.be.a(\"string\").and.not.empty;",
+                  "  });",
+                  "} else if (j.data && j.data.authStatus === \"FORCE_PASSWORD_CHANGE\") {",
+                  "  pm.test(\"Force password change challenge received\", () => pm.expect(j.data.requiresPasswordChange).to.eql(true));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST Force Password Change on Login [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization. Completes temporary password change when must_change_password = 1.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountType\": \"ADMIN\",\n  \"mobileNumber\": \"{{adminMobileNumber}}\",\n  \"password\": \"{{adminPassword}}\",\n  \"changePassword\": true,\n  \"newPassword\": \"<ENTER_NEW_PASSWORD_MIN_8>\",\n  \"confirmPassword\": \"<ENTER_NEW_PASSWORD_MIN_8>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST Recover Password with Token [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/recover",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "recover"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization. Resets password using a valid recovery token issued by admin.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{recoveryToken}}\",\n  \"newPassword\": \"<ENTER_NEW_PASSWORD_MIN_8>\",\n  \"confirmPassword\": \"<ENTER_NEW_PASSWORD_MIN_8>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST Start Protected Admin Visit [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/admin-visit/start",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "admin-visit",
+                "start"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization. Starts a 15-minute protected admin visit session for sensitive security workflows.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pageKey\": \"SECURITY_CONSOLE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET Protected Admin Visit Probe (/api/v1/auth/admin-visit/protected-probe)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-Admin-Visit-Id",
+                "value": "{{adminVisitId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/admin-visit/protected-probe",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "admin-visit",
+                "protected-probe"
+              ]
+            },
+            "description": "Requires active X-Admin-Visit-Id header and auth.admin_visit.start permission."
+          },
+          "response": []
+        },
+        {
+          "name": "POST End Protected Admin Visit [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/admin-visit/{{adminVisitId}}/end",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "admin-visit",
+                "{{adminVisitId}}",
+                "end"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization. Ends active protected admin visit."
+          },
+          "response": []
+        },
+        {
+          "name": "POST Issue Temporary Credential [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Admin-Visit-Id",
+                "value": "{{adminVisitId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/temp-credentials",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "temp-credentials"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization. Requires auth.temp_credentials.issue + active admin visit.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetUserId\": \"{{sampleStaffUserId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST Reveal Temporary Credential Once [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "X-Admin-Visit-Id",
+                "value": "{{adminVisitId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/temp-credentials/{{tempCredentialId}}/reveal",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "temp-credentials",
+                "{{tempCredentialId}}",
+                "reveal"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization. Requires auth.temp_credentials.reveal + active admin visit."
+          },
+          "response": []
+        },
+        {
+          "name": "POST Issue Password Recovery Token [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "X-Admin-Visit-Id",
+                "value": "{{adminVisitId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/recovery-tokens",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "recovery-tokens"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization. Requires auth.recovery.issue + active admin visit.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetUserId\": \"{{sampleStaffUserId}}\",\n  \"caseReference\": \"CASE-REF-001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST Disable User Account [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "X-Admin-Visit-Id",
+                "value": "{{adminVisitId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/users/{{sampleStaffUserId}}/disable",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "users",
+                "{{sampleStaffUserId}}",
+                "disable"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization. Disables target user and revokes sessions. Requires users.manage + active admin visit."
+          },
+          "response": []
+        },
+        {
+          "name": "POST Assign Admin Custodian [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "X-Admin-Visit-Id",
+                "value": "{{adminVisitId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/admin-recovery/custodian",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "admin-recovery",
+                "custodian"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization. Assigns custodian for dual-custodian admin recovery.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"adminUserId\": \"{{adminUserId}}\",\n  \"custodianUserId\": \"{{custodianUserId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST Initiate Admin Recovery Case [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "X-Admin-Visit-Id",
+                "value": "{{adminVisitId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/admin-recovery/cases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "admin-recovery",
+                "cases"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization. Initiates dual-custodian admin recovery case.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetAdminUserId\": \"{{adminUserId}}\",\n  \"caseReference\": \"ARC-CASE-001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST Approve Admin Recovery Case [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "X-Admin-Visit-Id",
+                "value": "{{adminVisitId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/admin-recovery/cases/{{recoveryCaseId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "admin-recovery",
+                "cases",
+                "{{recoveryCaseId}}",
+                "approve"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization. Approves recovery case as custodian.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"<CUSTODIAN_CURRENT_PASSWORD>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST Cancel Admin Recovery Case [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "X-Admin-Visit-Id",
+                "value": "{{adminVisitId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/admin-recovery/cases/{{recoveryCaseId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "admin-recovery",
+                "cases",
+                "{{recoveryCaseId}}",
+                "cancel"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization. Cancels pending/approved recovery case.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"<ADMIN_CURRENT_PASSWORD>\",\n  \"reason\": \"Cancelled by administrator\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST Confirm Admin Recovery Replacement [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/admin-recovery/cases/{{recoveryCaseId}}/confirm-replacement",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "admin-recovery",
+                "cases",
+                "{{recoveryCaseId}}",
+                "confirm-replacement"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization. Confirms replacement password using custodian approvalToken.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"approvalToken\": \"{{recoveryApprovalToken}}\",\n  \"newPassword\": \"<NEW_PASSWORD_MIN_8>\",\n  \"confirmPassword\": \"<NEW_PASSWORD_MIN_8>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Session & Refresh",
+      "item": [
+        {
+          "name": "POST Refresh Session (/api/v1/auth/refresh)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "Rotates refreshToken and updates accessToken + refreshToken in environment variables.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Refresh returned 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"New access & refresh tokens returned\", () => {",
+                  "  pm.expect(j.data.accessToken).to.be.a(\"string\").and.not.empty;",
+                  "  pm.expect(j.data.refreshToken).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "pm.environment.set(\"accessToken\", j.data.accessToken);",
+                  "pm.environment.set(\"refreshToken\", j.data.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST Logout Session (/api/v1/auth/logout)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Revokes current session token family and clears accessToken + refreshToken in environment.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Logout returned 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"loggedOut is true\", () => pm.expect(j.data.loggedOut).to.eql(true));",
+                  "pm.environment.set(\"accessToken\", \"\");",
+                  "pm.environment.set(\"refreshToken\", \"\");"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Admin Profile",
+      "item": [
+        {
+          "name": "GET Current Profile (/api/v1/me)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            },
+            "description": "Returns authenticated account profile, role, permissions, and branch/farm scopes."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});",
+                  "pm.test(\"User profile present\", () => {",
+                  "  const u = pm.response.json().data.user;",
+                  "  pm.expect(u.id).to.be.a(\"string\");",
+                  "  pm.expect(u.role.code).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET Roles & Permissions (/api/v1/roles)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/roles",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "roles"
+              ]
+            },
+            "description": "Requires roles.view. Lists system roles and permissions."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});",
+                  "pm.test(\"5 roles & 24 permissions returned\", () => {",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(d.roles.length).to.be.at.least(5);",
+                  "  pm.expect(d.permissions.length).to.be.at.least(24);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET Permissions Alias (/api/v1/permissions)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/permissions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "permissions"
+              ]
+            },
+            "description": "Requires roles.view. Alias for listRolesAndPermissions."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET Scope Check Branch (/api/v1/auth/scope/branches/:branchId)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/scope/branches/{{sampleBranchId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "scope",
+                "branches",
+                "{{sampleBranchId}}"
+              ]
+            },
+            "description": "Diagnostic branch-scope check. Requires valid {{sampleBranchId}} UUID and branches.view."
+          },
+          "response": []
+        },
+        {
+          "name": "GET Scope Check Farm (/api/v1/auth/scope/farms/:farmId)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/scope/farms/{{sampleFarmId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "scope",
+                "farms",
+                "{{sampleFarmId}}"
+              ]
+            },
+            "description": "Diagnostic farm-scope check. Requires valid {{sampleFarmId}} UUID and farms.view."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "5. Dashboard",
+      "item": [
+        {
+          "name": "GET Admin Dashboard Summary (/api/v1/admin/dashboard)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/dashboard",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "dashboard"
+              ]
+            },
+            "description": "Requires Admin account + users.manage. Returns counts, recentFarmers, and domainModuleStatus."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});",
+                  "pm.test(\"Counts object returned\", () => {",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(d.counts).to.have.property(\"activeBranches\");",
+                  "  pm.expect(d.counts).to.have.property(\"activeFarms\");",
+                  "  pm.expect(d.counts).to.have.property(\"totalFarmers\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Farmer Accounts",
+      "item": [
+        {
+          "name": "GET Farmer Creation Options (/api/v1/admin/farmers/options)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/farmers/options",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "farmers",
+                "options"
+              ]
+            },
+            "description": "Lists active branches and active farms for farmer assignment."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});",
+                  "const d = pm.response.json().data;",
+                  "if (d.branches && d.branches[0]) pm.environment.set(\"sampleBranchId\", d.branches[0].id);",
+                  "if (d.farms && d.farms[0]) pm.environment.set(\"sampleFarmId\", d.farms[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET Farmer Accounts List (/api/v1/admin/farmers)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/farmers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "farmers"
+              ]
+            },
+            "description": "Lists Farmer accounts managed by Admin."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});",
+                  "const farmers = pm.response.json().data.farmers || [];",
+                  "if (farmers[0]) pm.environment.set(\"sampleFarmerId\", farmers[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET Farmer Detail (/api/v1/admin/farmers/:farmerId)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/farmers/{{sampleFarmerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "farmers",
+                "{{sampleFarmerId}}"
+              ]
+            },
+            "description": "Requires valid {{sampleFarmerId}} UUID (populated automatically when at least 1 farmer exists)."
+          },
+          "response": []
+        },
+        {
+          "name": "POST Create Farmer Account [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/farmers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "farmers"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization. Requires branchId & farmId UUIDs.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Sample Poultry Farm Owner\",\n  \"mobileNumber\": \"9876500001\",\n  \"password\": \"<INITIAL_PASSWORD_MIN_8>\",\n  \"branchId\": \"{{sampleBranchId}}\",\n  \"farmId\": \"{{sampleFarmId}}\",\n  \"farmIds\": [\n    \"{{sampleFarmId}}\"\n  ],\n  \"email\": \"farmer.sample@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH Update Farmer Account [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/farmers/{{sampleFarmerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "farmers",
+                "{{sampleFarmerId}}"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Updated Farmer Name\",\n  \"email\": \"farmer.updated@example.com\",\n  \"branchId\": \"{{sampleBranchId}}\",\n  \"farmId\": \"{{sampleFarmId}}\",\n  \"farmIds\": [\n    \"{{sampleFarmId}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST Reset Farmer Password [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/farmers/{{sampleFarmerId}}/reset-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "farmers",
+                "{{sampleFarmerId}}",
+                "reset-password"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"newPassword\": \"<NEW_PASSWORD_MIN_8>\",\n  \"confirmPassword\": \"<NEW_PASSWORD_MIN_8>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST Update Farmer Status [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/farmers/{{sampleFarmerId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "farmers",
+                "{{sampleFarmerId}}",
+                "status"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization. Status must be ACTIVE or DISABLED.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "7. Branches & Regions",
+      "item": [
+        {
+          "name": "GET Regions List (/api/v1/regions)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/regions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "regions"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "ACTIVE",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});",
+                  "const rows = pm.response.json().data.regions || [];",
+                  "if (rows[0]) pm.environment.set(\"sampleRegionId\", rows[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST Create Region [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/regions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "regions"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"WEST\",\n  \"name\": \"Western Region\",\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH Update Region [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/regions/{{sampleRegionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "regions",
+                "{{sampleRegionId}}"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Western Region Updated\",\n  \"status\": \"ACTIVE\",\n  \"version\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET Branches List (/api/v1/branches)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/branches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "branches"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "ACTIVE",
+                  "disabled": true
+                },
+                {
+                  "key": "regionId",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});",
+                  "const rows = pm.response.json().data.branches || [];",
+                  "if (rows[0]) pm.environment.set(\"sampleBranchId\", rows[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST Create Branch [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/branches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "branches"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"DHAR\",\n  \"name\": \"Dharapuram Branch\",\n  \"regionId\": \"{{sampleRegionId}}\",\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH Update Branch [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/branches/{{sampleBranchId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "branches",
+                "{{sampleBranchId}}"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Dharapuram Branch Updated\",\n  \"status\": \"ACTIVE\",\n  \"version\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "8. Farm Categories & Farms",
+      "item": [
+        {
+          "name": "GET Farm Categories List (/api/v1/farm-categories)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/farm-categories",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "farm-categories"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "ACTIVE",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});",
+                  "const rows = pm.response.json().data.categories || [];",
+                  "if (rows[0]) pm.environment.set(\"sampleFarmCategoryId\", rows[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST Create Farm Category [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/farm-categories",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "farm-categories"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"BROILER\",\n  \"name\": \"Broiler Farm\",\n  \"description\": \"Commercial broiler production\",\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH Update Farm Category [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/farm-categories/{{sampleFarmCategoryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "farm-categories",
+                "{{sampleFarmCategoryId}}"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Broiler Farm Updated\",\n  \"status\": \"ACTIVE\",\n  \"version\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET Farms List (/api/v1/farms)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/farms?page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "farms"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0",
+                  "disabled": false
+                },
+                {
+                  "key": "size",
+                  "value": "20",
+                  "disabled": false
+                },
+                {
+                  "key": "branchId",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "ACTIVE",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});",
+                  "const items = pm.response.json().data.items || [];",
+                  "if (items[0]) pm.environment.set(\"sampleFarmId\", items[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET Farm Detail (/api/v1/farms/:farmId)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/farms/{{sampleFarmId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "farms",
+                "{{sampleFarmId}}"
+              ]
+            },
+            "description": "Requires valid {{sampleFarmId}} UUID."
+          },
+          "response": []
+        },
+        {
+          "name": "POST Create Farm [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/farms",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "farms"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"branchId\": \"{{sampleBranchId}}\",\n  \"regionId\": \"{{sampleRegionId}}\",\n  \"categoryId\": \"{{sampleFarmCategoryId}}\",\n  \"code\": \"FARM001\",\n  \"name\": \"Sample Poultry Unit\",\n  \"ownerName\": \"Farm Owner\",\n  \"contactPhone\": \"9843000001\",\n  \"address\": \"Dharapuram Road\",\n  \"capacityBirds\": 10000,\n  \"registrationDate\": \"2026-12-26\",\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH Update Farm [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/farms/{{sampleFarmId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "farms",
+                "{{sampleFarmId}}"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sample Poultry Unit Updated\",\n  \"capacityBirds\": 12000,\n  \"version\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PUT Assign Farm Supervisors [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/farms/{{sampleFarmId}}/supervisors",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "farms",
+                "{{sampleFarmId}}",
+                "supervisors"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userIds\": [\n    \"{{sampleStaffUserId}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PUT Assign Farm Farmers [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/farms/{{sampleFarmId}}/farmers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "farms",
+                "{{sampleFarmId}}",
+                "farmers"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userIds\": [\n    \"{{sampleFarmerId}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "9. Staff & Assignments",
+      "item": [
+        {
+          "name": "GET Staff List (/api/v1/staff)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/staff?page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "staff"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0",
+                  "disabled": false
+                },
+                {
+                  "key": "size",
+                  "value": "20",
+                  "disabled": false
+                },
+                {
+                  "key": "roleCode",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "ACTIVE",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});",
+                  "const items = pm.response.json().data.items || [];",
+                  "if (items[0]) pm.environment.set(\"sampleStaffUserId\", items[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET Staff Detail (/api/v1/staff/:userId)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/staff/{{sampleStaffUserId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "staff",
+                "{{sampleStaffUserId}}"
+              ]
+            },
+            "description": "Requires valid {{sampleStaffUserId}} UUID."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST Create Staff User [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/staff",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "staff"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Sample Branch Manager\",\n  \"mobileNumber\": \"9876500002\",\n  \"password\": \"<INITIAL_PASSWORD_MIN_8>\",\n  \"roleCode\": \"BRANCH_MANAGER\",\n  \"primaryBranchId\": \"{{sampleBranchId}}\",\n  \"branchIds\": [\n    \"{{sampleBranchId}}\"\n  ],\n  \"mustChangePassword\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH Update Staff User [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/staff/{{sampleStaffUserId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "staff",
+                "{{sampleStaffUserId}}"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Updated Staff Name\",\n  \"version\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PUT Update Staff Scopes [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/staff/{{sampleStaffUserId}}/scopes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "staff",
+                "{{sampleStaffUserId}}",
+                "scopes"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"primaryBranchId\": \"{{sampleBranchId}}\",\n  \"branchIds\": [\n    \"{{sampleBranchId}}\"\n  ],\n  \"farmIds\": [\n    \"{{sampleFarmId}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST Update Staff Status [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/staff/{{sampleStaffUserId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "staff",
+                "{{sampleStaffUserId}}",
+                "status"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "10. Visits & Farm Activities",
+      "item": [
+        {
+          "name": "GET Farm Visits (/api/v1/farms/:farmId/visits)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/farms/{{sampleFarmId}}/visits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "farms",
+                "{{sampleFarmId}}",
+                "visits"
+              ]
+            },
+            "description": "Requires valid {{sampleFarmId}} UUID."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});",
+                  "const rows = pm.response.json().data.visits || [];",
+                  "if (rows[0]) pm.environment.set(\"sampleVisitId\", rows[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST Create Farm Visit [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/farms/{{sampleFarmId}}/visits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "farms",
+                "{{sampleFarmId}}",
+                "visits"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"visitorUserId\": \"{{adminUserId}}\",\n  \"visitDateIst\": \"2026-12-26\",\n  \"purpose\": \"Routine chick health inspection\",\n  \"status\": \"SCHEDULED\",\n  \"notes\": \"Verify feed stock\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH Update Farm Visit [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/farm-visits/{{sampleVisitId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "farm-visits",
+                "{{sampleVisitId}}"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"COMPLETED\",\n  \"notes\": \"Inspection completed\",\n  \"version\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET Farm Activities (/api/v1/farms/:farmId/activities)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/farms/{{sampleFarmId}}/activities",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "farms",
+                "{{sampleFarmId}}",
+                "activities"
+              ]
+            },
+            "description": "Requires valid {{sampleFarmId}} UUID."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});",
+                  "const rows = pm.response.json().data.activities || [];",
+                  "if (rows[0]) pm.environment.set(\"sampleActivityId\", rows[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST Create Draft Farm Activity [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/farms/{{sampleFarmId}}/activities",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "farms",
+                "{{sampleFarmId}}",
+                "activities"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"visitId\": \"{{sampleVisitId}}\",\n  \"activityType\": \"HEALTH_CHECK\",\n  \"activityDateIst\": \"2026-12-26\",\n  \"title\": \"Day 7 flock observation\",\n  \"notes\": \"Birds active\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH Update Draft Farm Activity [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/farm-activities/{{sampleActivityId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "farm-activities",
+                "{{sampleActivityId}}"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Day 7 flock observation updated\",\n  \"version\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST Finalize Farm Activity [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/farm-activities/{{sampleActivityId}}/finalize",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "farm-activities",
+                "{{sampleActivityId}}",
+                "finalize"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "11. Suppliers",
+      "item": [
+        {
+          "name": "GET Suppliers List (/api/v1/suppliers)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/suppliers?page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "suppliers"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0",
+                  "disabled": false
+                },
+                {
+                  "key": "size",
+                  "value": "20",
+                  "disabled": false
+                },
+                {
+                  "key": "status",
+                  "value": "ACTIVE",
+                  "disabled": true
+                },
+                {
+                  "key": "branchId",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});",
+                  "const items = pm.response.json().data.items || [];",
+                  "if (items[0]) pm.environment.set(\"sampleSupplierId\", items[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST Create Supplier [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/suppliers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "suppliers"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"SUP001\",\n  \"name\": \"Sample Feed Mill\",\n  \"branchId\": \"{{sampleBranchId}}\",\n  \"contactPerson\": \"Manager\",\n  \"phone\": \"9843000010\",\n  \"email\": \"supplier@example.com\",\n  \"address\": \"Industrial Estate\",\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH Update Supplier [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/suppliers/{{sampleSupplierId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "suppliers",
+                "{{sampleSupplierId}}"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sample Feed Mill Updated\",\n  \"version\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "12. Item Categories",
+      "item": [
+        {
+          "name": "GET Item Categories List (/api/v1/item-categories)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/item-categories",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "item-categories"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "ACTIVE",
+                  "disabled": true
+                },
+                {
+                  "key": "parentId",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});",
+                  "const rows = pm.response.json().data.categories || [];",
+                  "if (rows[0]) pm.environment.set(\"sampleItemCategoryId\", rows[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST Create Item Category [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/item-categories",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "item-categories"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"FEED\",\n  \"name\": \"Poultry Feed\",\n  \"description\": \"Starter & finisher feed\",\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH Update Item Category [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/item-categories/{{sampleItemCategoryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "item-categories",
+                "{{sampleItemCategoryId}}"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Poultry Feed Updated\",\n  \"version\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "13. Units",
+      "item": [
+        {
+          "name": "GET Units List (/api/v1/units)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/units",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "units"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "ACTIVE",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});",
+                  "const rows = pm.response.json().data.units || [];",
+                  "if (rows[0]) pm.environment.set(\"sampleUnitId\", rows[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST Create Unit [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/units",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "units"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"KG\",\n  \"name\": \"Kilogram\",\n  \"shortName\": \"kg\",\n  \"allowDecimal\": true,\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH Update Unit [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/units/{{sampleUnitId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "units",
+                "{{sampleUnitId}}"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Kilogram Updated\",\n  \"version\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "14. Items",
+      "item": [
+        {
+          "name": "GET Items List (/api/v1/items)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/items?page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "items"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0",
+                  "disabled": false
+                },
+                {
+                  "key": "size",
+                  "value": "20",
+                  "disabled": false
+                },
+                {
+                  "key": "categoryId",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "itemType",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "ACTIVE",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Envelope success is true\", function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.status).to.eql(1);",
+                  "});",
+                  "const items = pm.response.json().data.items || [];",
+                  "if (items[0]) pm.environment.set(\"sampleItemId\", items[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET Item Detail (/api/v1/items/:itemId)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/items/{{sampleItemId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "items",
+                "{{sampleItemId}}"
+              ]
+            },
+            "description": "Requires valid {{sampleItemId}} UUID."
+          },
+          "response": []
+        },
+        {
+          "name": "POST Create Item [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/items",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "items"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku\": \"FD-PRE-001\",\n  \"name\": \"Broiler Pre-Starter Feed\",\n  \"categoryId\": \"{{sampleItemCategoryId}}\",\n  \"unitId\": \"{{sampleUnitId}}\",\n  \"defaultSupplierId\": \"{{sampleSupplierId}}\",\n  \"itemType\": \"FEED\",\n  \"tracksExpiry\": true,\n  \"reorderLevel\": \"50.000\",\n  \"specification\": \"50kg bag\",\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH Update Item [MANUAL / NOT RUN]",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/items/{{sampleItemId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "items",
+                "{{sampleItemId}}"
+              ]
+            },
+            "description": "MANUAL / NOT RUN — State-changing endpoint. Do NOT execute automatically against production without explicit authorization.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reorderLevel\": \"75.000\",\n  \"version\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "15. Authorization & Negative Tests",
+      "item": [
+        {
+          "name": "Unauthenticated GET /api/v1/me -> 401",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rejected with 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Bearer access credential message\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unauthenticated GET /api/v1/admin/dashboard -> 401",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/dashboard",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "dashboard"
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rejected with 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unauthenticated GET /api/v1/branches -> 401",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/branches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "branches"
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rejected with 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid Bearer Token GET /api/v1/me -> 401",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "ssta_invalid_probe_token_0000",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Invalid token rejected with 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Missing X-SST Header on Write POST /api/v1/regions -> 400 (No DB Write)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/regions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "regions"
+              ]
+            },
+            "description": "Safe non-mutating check: requireSstWriteHeader rejects before auth/route handler with HTTP 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"TEST\",\n  \"name\": \"No Write Expected\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Missing X-SST header rejected with 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Error mentions X-SST: 1\", () => pm.expect(pm.response.json().message).to.include(\"X-SST: 1\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid Login Payload Validation POST /api/v1/auth/login -> 422 (No Rate-Limit/Auth Write)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              },
+              {
+                "key": "X-SST",
+                "value": "1",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Non-mutating validator check: express-validator returns 422 before hitting authService DB lookup.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountType\": \"INVALID_ROLE\",\n  \"mobileNumber\": \"123\",\n  \"password\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Validation fails cleanly with 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"Validation details array present\", () => pm.expect(pm.response.json().errors).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid UUID Param Authenticated GET /api/v1/farms/not-a-uuid -> 422",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/farms/not-a-uuid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "farms",
+                "not-a-uuid"
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Invalid UUID rejected with 422 (or 401 if unauthenticated)\", () => pm.expect([401, 422]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown Endpoint GET /api/v1/does-not-exist -> 404",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Client",
+                "value": "android",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/does-not-exist",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "does-not-exist"
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Unknown route returns 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -37,6 +37,12 @@ describe('Stage 1 Foundation: Masters, Farms, Staff/RBAC, Visits & Draft->Final 
   let server;
   let baseUrl;
   const prefix = `s1_${Date.now()}`;
+  const runSeed7 = String((Date.now() * 13 + process.pid) % 10000000).padStart(7, '0');
+  const nextTestPhone = (slot) => {
+    const num = `9${slot}1${runSeed7}`;
+    assert.match(num, /^\d{10}$/);
+    return num;
+  };
   const createdIds = {
     activities: [],
     visits: [],
@@ -104,7 +110,7 @@ describe('Stage 1 Foundation: Masters, Farms, Staff/RBAC, Visits & Draft->Final 
   it('enforces Stage 1 masters CRUD, idempotency, optimistic version locks, scope isolation, staff safety & draft->final activities', async () => {
     const bcrypt = require('bcrypt');
     const adminId = crypto.randomUUID();
-    const adminPhone = String(9000000000 + Math.floor(Math.random() * 899999999));
+    const adminPhone = nextTestPhone(0);
     createdIds.users.push(adminId);
 
     const [adminRoleRows] = await pool.execute(`SELECT id FROM roles WHERE code = 'SUPER_ADMIN' LIMIT 1;`);
@@ -250,9 +256,9 @@ describe('Stage 1 Foundation: Masters, Farms, Staff/RBAC, Visits & Draft->Final 
     createdIds.farms.push(farmBId);
 
     // 5. Create Staff: BRANCH_MANAGER (Branch A), SUPERVISOR (Farm A) & FARMER (Farm A)
-    const mgrPhone = String(9100000000 + Math.floor(Math.random() * 899999999));
-    const supPhone = String(9200000000 + Math.floor(Math.random() * 899999999));
-    const farmerPhone = String(9300000000 + Math.floor(Math.random() * 899999999));
+    const mgrPhone = nextTestPhone(1);
+    const supPhone = nextTestPhone(2);
+    const farmerPhone = nextTestPhone(3);
 
     const mgrRes = await requestJson(
       baseUrl,
